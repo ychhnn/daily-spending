@@ -93,7 +93,10 @@ textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);background:
 .row:hover{background:var(--paper)}
 .row .t{min-width:0}
 .row .p{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row .s{font-size:12px;color:var(--muted)}
+.row .s{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;row-gap:2px;line-height:1.5}
+.row .s .sep{opacity:.5}
+.row .s .paytag{gap:3px}
+.paytag .cc{flex:none;display:block}
 .row .a{font-weight:600}
 #panel-siri{display:flex;flex-direction:column;gap:12px;margin-top:4px}
 body.member .owner-only{display:none!important}
@@ -355,7 +358,7 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px so
       <div class="actions"><span></span><button class="btn ghost sm" id="reSetup">重新設定</button></div>
     </div>
     <div style="display:flex;justify-content:center;align-items:center;gap:4px;margin-top:4px;font-size:12px;color:var(--muted)">
-      <span>版本 v9</span>
+      <span>版本 v10</span>
       <button id="hardReload" aria-label="重新整理" title="重新整理" style="border:0;background:transparent;color:var(--muted);width:32px;height:32px;display:grid;place-items:center;border-radius:8px;padding:0">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
@@ -624,9 +627,11 @@ function renderList(){
     html += `<div class="day"><div class="dayhead"><span>${rel}${all && dt.getFullYear() !== today0().getFullYear() ? dt.getFullYear() + "/" : ""}${dt.getMonth()+1}/${dt.getDate()}（${WDN[dt.getDay()]}）</span><span class="num">${fmtShort(sum)}</span></div>`;
     for (const e of groups[d]){
       const title = e.item || e.note || "未命名";
-      const sub = [e.cat + (e.sub ? "・" + e.sub : ""), e.note, multi() && e.by ? personName(e.by) : ""].filter(Boolean).join("　·　");
+      const parts = [esc(e.cat + (e.sub ? "・" + e.sub : "")), e.note ? esc(e.note) : "", multi() && e.by ? esc(personName(e.by)) : ""].filter(Boolean).map(x => `<span>${x}</span>`);
+      if (e.pay === "card") parts.push(`<span class="paytag"><svg class="cc" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 10h19" stroke="currentColor" stroke-width="2"/></svg>${esc(e.bank || "刷卡")}</span>`);
+      const sub = parts.join('<span class="sep" aria-hidden="true">·</span>');
       html += `<button class="row" data-id="${esc(e.id)}"><span class="dot" style="background:${catColor(e.cat)}"></span>
-        <span class="t"><div class="p">${esc(title)}</div><div class="s">${esc(sub)}${e.pay === "card" ? `　<span class="paytag"><svg class="cc" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 10h19" stroke="currentColor" stroke-width="2"/></svg>${esc(e.bank || "刷卡")}</span>` : ""}</div></span>
+        <span class="t"><div class="p">${esc(title)}</div><div class="s">${sub}</div></span>
         <span class="a num">${fmtShort(e.amount||0)}</span></button>`;
     }
     html += `</div>`;
