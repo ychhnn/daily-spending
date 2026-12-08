@@ -99,6 +99,15 @@ textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);background:
 body.member .owner-only{display:none!important}
 body.locked .wrap>*:not(header):not(#setupCard){display:none!important}
 body.locked header .month{display:none}
+.payrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.paybtn,.bankchip{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:13px}
+.paybtn[aria-pressed="true"]{background:var(--hl);border-color:var(--hl);color:#fff;font-weight:600}
+.bankchip[aria-pressed="true"]{border-color:var(--hl);color:var(--hl);font-weight:600;background:color-mix(in srgb,var(--hl) 10%,transparent)}
+.bankchip.add{border-style:dashed}
+.banks{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.banks input{height:32px;width:7.5em;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);padding:0 12px;font:inherit;font-size:16px}
+.paytag{display:inline-flex;align-items:center;gap:3px;color:var(--hl);white-space:nowrap}
+.paytag .cc{width:13px;height:13px}
 .empty{text-align:center;color:var(--muted);padding:28px 8px;font-size:14px}
 .search{display:flex;flex-direction:column;gap:8px;margin:4px 0 6px}
 .sbox{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:0 10px;color:var(--muted)}
@@ -236,6 +245,10 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px so
       <textarea id="quick" rows="1" placeholder="花了什麼？" autocomplete="off"></textarea>
       <button class="btn" id="saveBtn" disabled>記下</button>
     </div>
+    <div class="payrow">
+      <button type="button" class="paybtn" id="payBtn" aria-pressed="false"><svg class="cc" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 10h19" stroke="currentColor" stroke-width="2"/></svg>刷卡</button>
+      <div class="banks" id="bankRow" hidden></div>
+    </div>
     <div class="preview" id="preview" hidden></div>
   </section>
 
@@ -263,6 +276,11 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px so
   <section id="panel-cats" hidden>
     <div style="display:flex;flex-direction:column;gap:12px;margin-top:4px">
       <div class="card"><h3>我的分類</h3><div id="catListHost"></div></div>
+      <div class="card"><h3>刷卡銀行</h3>
+        <div class="banks" id="bankMgr"></div>
+        <div style="display:flex;gap:8px"><input id="bankNew" maxlength="10" placeholder="例如：國泰、玉山" style="flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 10px;font:inherit;font-size:16px"><button class="btn ghost sm" id="bankAdd" style="height:40px">新增</button></div>
+        <p style="margin:0;font-size:12px;color:var(--muted)">說「全聯432國泰」就會自動記成國泰刷卡。</p>
+      </div>
       <div class="card" id="catForm">
         <h3 id="cfTitle">新增分類</h3>
         <label class="field">名稱<input id="cName" maxlength="8" placeholder="例如：寵物"></label>
@@ -332,7 +350,7 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px so
       <p style="margin:0;font-size:14px" id="connInfo">還沒連線</p>
       <div class="actions"><span></span><button class="btn ghost sm" id="reSetup">重新設定</button></div>
     </div>
-    <p style="margin:4px 0 0;text-align:center;font-size:12px;color:var(--muted)">版本 v5</p>
+    <p style="margin:4px 0 0;text-align:center;font-size:12px;color:var(--muted)">版本 v6</p>
   </section>
 </div>
 
@@ -437,6 +455,14 @@ function parseLine(raw, rules){
   if (m) s = s.replace(m[0], " ");
   s = s.replace(/今天|今日|今晚|今早|剛剛|剛才/g," ");
 
+  // 付款方式：說到銀行名或「刷卡」就記成刷卡
+  let pay = "", bank = "";
+  for (const b of bankList()) {
+    if (b && s.includes(b)) { bank = b; pay = "card"; s = s.replace(new RegExp(b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(信用)?卡?(刷卡)?"), " "); break; }
+  }
+  if (/刷卡|信用卡|用卡/.test(s)) { pay = "card"; s = s.replace(/(用)?(刷卡|信用卡)|用卡/g, " "); }
+  if (/付現|現金/.test(s)) { pay = ""; bank = ""; s = s.replace(/(用)?(付現|現金)/g, " "); }
+
   // amount: last arabic number, or a Chinese numeral followed by a currency word
   let amount = null;
   const nums = [...s.matchAll(/\$?\s*(\d+(?:\.\d+)?)\s*(元|塊錢|塊|圓|nt|NT)?/g)];
@@ -475,8 +501,9 @@ function parseLine(raw, rules){
   if (!cat || !catList().includes(cat)) { cat = "其他"; if (!ruled) sub = sub || ""; }
   if (!sub && cat === "餐飲" && meal) sub = meal;
 
-  return { date: ymd(date), item, note, amount, cat, sub, raw: raw.trim(), ruled };
+  return { date: ymd(date), item, note, amount, cat, sub, pay, bank, raw: raw.trim(), ruled };
 }
+const bankList = () => ((state && state.banks) || []).filter(Boolean);
 const parseAll = (text, rules) => text.split(/\n+/).map(l => parseLine(l, rules)).filter(Boolean);
 
 // ---------- state ----------
@@ -550,7 +577,7 @@ function matches(e){
   if (flt.cat && e.cat !== flt.cat) return false;
   if (!flt.q) return true;
   const terms = flt.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hay = [e.item, e.note, e.sub, e.cat, e.raw].filter(Boolean).join(" ").toLowerCase();
+  const hay = [e.item, e.note, e.sub, e.cat, e.raw, e.pay === "card" ? "刷卡 " + (e.bank || "") : "現金"].filter(Boolean).join(" ").toLowerCase();
   return terms.every(t => hay.includes(t) || (/^\d+$/.test(t) && String(Math.round(+e.amount||0)) === t));
 }
 function renderFilterOpts(){
@@ -589,7 +616,7 @@ function renderList(){
       const title = e.item || e.note || "未命名";
       const sub = [e.cat + (e.sub ? "・" + e.sub : ""), e.note, multi() && e.by ? personName(e.by) : ""].filter(Boolean).join("　·　");
       html += `<button class="row" data-id="${esc(e.id)}"><span class="dot" style="background:${catColor(e.cat)}"></span>
-        <span class="t"><div class="p">${esc(title)}</div><div class="s">${esc(sub)}</div></span>
+        <span class="t"><div class="p">${esc(title)}</div><div class="s">${esc(sub)}${e.pay === "card" ? `　<span class="paytag"><svg class="cc" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 10h19" stroke="currentColor" stroke-width="2"/></svg>${esc(e.bank || "刷卡")}</span>` : ""}</div></span>
         <span class="a num">${fmtShort(e.amount||0)}</span></button>`;
     }
     html += `</div>`;
@@ -658,6 +685,18 @@ function renderStats(){
     html += `<div class="card"><h3>誰花的</h3>` + ps.map(([k,v]) => `<div class="catbar"><span>${esc(k === "?" ? "未標記" : personName(k))}</span>
       <span class="track"><i style="width:${v/mx*100}%;background:var(--hl)"></i></span><span class="amt num">${fmtShort(v)} <span style="color:var(--muted)">${(v/tot*100).toFixed(0)}%</span></span></div>`).join("") + `</div>`;
   }
+  // payment
+  const cardSum = cur.filter(e => e.pay === "card").reduce((a,e)=>a+(+e.amount||0),0);
+  if (cardSum > 0){
+    const cash = tot - cardSum, byBank = {};
+    cur.filter(e => e.pay === "card").forEach(e => { const k = e.bank || "未填銀行"; byBank[k] = (byBank[k]||0) + (+e.amount||0); });
+    const bk = Object.entries(byBank).sort((a,b)=>b[1]-a[1]), mx = bk[0][1];
+    html += `<div class="card"><h3>付款方式</h3>
+      <div class="ratio" role="img" aria-label="刷卡與現金比例"><i style="flex:${cardSum};background:var(--hl)"></i>${cash > 0 ? `<i style="flex:${cash};background:var(--c9)"></i>` : ""}</div>
+      <div class="rlegend"><span class="paytag"><svg class="cc" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 10h19" stroke="currentColor" stroke-width="2"/></svg>刷卡 <span class="num">${fmtShort(cardSum)}</span>　${(cardSum/tot*100).toFixed(0)}%</span><span><span class="dot" style="background:var(--c9)"></span>現金 <span class="num">${fmtShort(cash)}</span>　${(cash/tot*100).toFixed(0)}%</span></div>
+      ${bk.map(([b,v]) => `<div class="catbar"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b)}</span><span class="track"><i style="width:${v/mx*100}%;background:var(--hl)"></i></span><span class="amt num">${fmtShort(v)}</span></div>`).join("")}
+    </div>`;
+  }
   // top places
   const byPlace = {};
   cur.forEach(e => { const k = e.item || e.note || "未命名"; (byPlace[k] ||= {n:0,v:0,c:e.cat}); byPlace[k].n++; byPlace[k].v += (+e.amount||0); });
@@ -694,7 +733,13 @@ function renderCats(){
     <span class="t"><div style="font-weight:600">${esc(d.name)}</div><div class="s">${cnt[d.name] ? cnt[d.name] + " 筆" : "沒有記錄"}${d.kw ? "　關鍵字：" + esc(d.kw) : ""}</div></span>
     <span class="cbtns"><button class="btn ghost sm" data-cedit="${esc(d.name)}">編輯</button><span class="grip" tabindex="0" role="button" data-grip="${i}" aria-label="拖曳調整「${esc(d.name)}」的順序，也可以用上下鍵"><i></i><i></i><i></i></span></span></div>`).join("");
 }
-function renderAll(){ renderSummary(); renderList(); renderStats(); renderCats(); }
+function renderBanks(){
+  const h = $("bankMgr"); if (!h) return;
+  const l = bankList();
+  h.innerHTML = l.length ? l.map(b => `<span class="bankchip" style="cursor:default">${esc(b)}<button type="button" data-delbank="${esc(b)}" aria-label="刪除 ${esc(b)}" style="border:0;background:transparent;color:var(--muted);font-size:16px;padding:0 0 0 4px;line-height:1">×</button></span>`).join("")
+    : `<span style="font-size:13px;color:var(--muted)">還沒有銀行，新增一個吧。</span>`;
+}
+function renderAll(){ renderSummary(); renderList(); renderStats(); renderCats(); renderBanks(); if (typeof renderPayRow === "function") renderPayRow(); }
 
 // ---------- category editor ----------
 let cfEdit = null, cfColor = "--c5", cfArmed = false;
@@ -725,6 +770,15 @@ $("catListHost").addEventListener("click", ev => {
   drawSwatches(); $("catForm").scrollIntoView({ behavior: "smooth", block: "nearest" }); $("cName").focus();
 });
 $("cfCancel").onclick = cfReset;
+$("bankAdd").onclick = async () => { const n = await addBank($("bankNew").value); if (n){ $("bankNew").value = ""; renderBanks(); renderPayRow(); toast(`已新增「${n}」`); } };
+$("bankNew").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing){ e.preventDefault(); $("bankAdd").click(); } });
+$("bankMgr").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-delbank]"); if (!b || !state.db) return;
+  state.banks = bankList().filter(x => x !== b.dataset.delbank);
+  state.db.doc("settings/banks").set({ list: state.banks }).catch(e => toast("沒有存到試算表：" + e.message));
+  if (payUI.bank === b.dataset.delbank) payUI.bank = "";
+  renderBanks(); renderPayRow(); toast("已移除（以前記的帳不受影響）");
+});
 let dragState = null;
 async function commitOrder(list){
   state.cats = list; renderCats();
@@ -822,7 +876,7 @@ $("cfDel").onclick = async () => {
 const quick = $("quick");
 function autosize(){ quick.style.height = "auto"; quick.style.height = Math.min(quick.scrollHeight, 180) + "px"; }
 function renderPreview(){
-  const items = parseAll(quick.value, state.rules);
+  const items = parseAll(quick.value, state.rules).map(withPay);
   $("saveBtn").disabled = !items.length || items.some(i => !(i.amount > 0));
   $("saveBtn").textContent = items.length > 1 ? `記下 ${items.length} 筆` : "記下";
   const pv = $("preview");
@@ -833,16 +887,45 @@ function renderPreview(){
     return `<div class="pv"><span class="chip">${dt.getMonth()+1}/${dt.getDate()}（${WDN[dt.getDay()]}）</span>
       <span class="chip"><span class="dot" style="background:${catColor(i.cat)}"></span>${esc(i.cat)}${i.sub ? "・" + esc(i.sub) : ""}</span>
       ${i.item ? `<span class="chip"><b style="font-weight:600">${esc(i.item)}</b></span>` : ""}${i.note ? `<span class="chip" style="color:var(--muted)">備註 ${esc(i.note)}</span>` : ""}
+      ${i.pay === "card" ? `<span class="chip paytag"><svg class="cc" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 10h19" stroke="currentColor" stroke-width="2"/></svg>${esc(i.bank || "刷卡")}</span>` : ""}
       <span class="chip num" style="${i.amount>0?"":"color:var(--bad);border-color:var(--bad)"}">${i.amount>0 ? fmt(i.amount) : "缺金額"}</span></div>`;
   }).join("") + (items.length > 6 ? `<div class="pv" style="color:var(--muted)">還有 ${items.length-6} 筆</div>` : "");
 }
+const payUI = { on: false, bank: "", adding: false };
+function renderPayRow(){
+  $("payBtn").setAttribute("aria-pressed", payUI.on);
+  const row = $("bankRow"); row.hidden = !payUI.on;
+  if (!payUI.on) return;
+  row.innerHTML = bankList().map(b => `<button type="button" class="bankchip" data-bank="${esc(b)}" aria-pressed="${b === payUI.bank}">${esc(b)}</button>`).join("")
+    + (payUI.adding
+      ? `<input id="newBank" maxlength="10" placeholder="銀行名稱" aria-label="新增銀行"><button type="button" class="bankchip" id="newBankOk">加入</button>`
+      : `<button type="button" class="bankchip add" id="addBank">＋ 銀行</button>`);
+  if (payUI.adding){ const i = $("newBank"); i.focus(); i.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing){ e.preventDefault(); $("newBankOk").click(); } }); }
+}
+async function addBank(name){
+  name = String(name || "").trim().slice(0, 10);
+  if (!name) return "";
+  if (!bankList().includes(name)){
+    state.banks = [...bankList(), name];
+    if (state.db) state.db.doc("settings/banks").set({ list: state.banks }).catch(e => toast("銀行沒有存到試算表：" + e.message));
+  }
+  return name;
+}
+$("payBtn").addEventListener("click", () => { payUI.on = !payUI.on; if (!payUI.on){ payUI.bank = ""; payUI.adding = false; } renderPayRow(); renderPreview(); });
+$("bankRow").addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-bank]");
+  if (b){ payUI.bank = payUI.bank === b.dataset.bank ? "" : b.dataset.bank; renderPayRow(); renderPreview(); return; }
+  if (ev.target.closest("#addBank")){ payUI.adding = true; renderPayRow(); return; }
+  if (ev.target.closest("#newBankOk")){ const n = await addBank($("newBank").value); payUI.adding = false; if (n) payUI.bank = n; renderPayRow(); renderPreview(); }
+});
+const withPay = i => payUI.on ? { ...i, pay: "card", bank: payUI.bank || i.bank } : i;
 quick.addEventListener("input", () => { autosize(); renderPreview(); });
 quick.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing){ e.preventDefault(); if (!$("saveBtn").disabled) commit(quick.value, true); } });
 $("saveBtn").addEventListener("click", () => commit(quick.value, true));
 
 
 async function commit(text, clearInput){
-  const items = parseAll(text, state.rules).filter(i => i.amount > 0);
+  const items = parseAll(text, state.rules).map(withPay).filter(i => i.amount > 0);
   if (!items.length) return false;
   if (!state.db){ toast("還沒連上試算表，請到「設定」檢查連線。"); return false; }
   const btn = $("saveBtn"); btn.disabled = true;
@@ -853,9 +936,9 @@ async function commit(text, clearInput){
     toast(err && err.code === "quota_exceeded" ? "記帳本已滿，請刪除舊的記錄再試。" : "沒有存成功：" + (err && err.message || "請再試一次"));
     btn.disabled = false; return false;
   }
-  if (clearInput){ quick.value = ""; autosize(); renderPreview(); }
+  if (clearInput){ quick.value = ""; autosize(); payUI.on = false; payUI.bank = ""; payUI.adding = false; renderPayRow(); renderPreview(); }
   const first = items[0];
-  const msg = items.length > 1 ? `已記下 ${items.length} 筆` : `已記下 ${first.item || first.note}・${first.cat}${first.sub ? "・" + first.sub : ""}・${fmt(first.amount)}`;
+  const msg = items.length > 1 ? `已記下 ${items.length} 筆` : `已記下 ${first.item || first.note}・${first.cat}${first.sub ? "・" + first.sub : ""}・${fmt(first.amount)}${first.pay === "card" ? "・" + (first.bank || "刷卡") : ""}`;
   let undone = false;
   toast(msg, async () => { undone = true; for (const r of refs){ try { await r.delete(); } catch(_){} } toast("已復原"); });
   refs.forEach((r, k) => refine(r, items[k], () => undone));
@@ -927,6 +1010,13 @@ function openSheet(id){
     <div class="two"><label class="field">項目<input id="fItem" value="${esc(e.item)}" placeholder="水果奶酪、捷運…"></label>
       <label class="field">細項<input id="fSub" value="${esc(e.sub)}" placeholder="甜點、午餐、計程車…"></label></div>
     <label class="field">備註／地點<input id="fNote" value="${esc(e.note)}" placeholder="旱溪夜市、跟同事…"></label>
+    <div class="field">付款
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="seg" id="fPay" role="group" aria-label="付款方式"><button type="button" data-p="" aria-pressed="${e.pay !== "card"}">現金</button><button type="button" data-p="card" aria-pressed="${e.pay === "card"}">刷卡</button></div>
+        <input id="fBank" list="bankOpts" maxlength="10" placeholder="哪家銀行" value="${esc(e.bank || "")}" style="flex:1;min-width:7em" ${e.pay === "card" ? "" : "hidden"}>
+        <datalist id="bankOpts">${bankList().map(b => `<option value="${esc(b)}">`).join("")}</datalist>
+      </div>
+    </div>
     <div class="field">分類<div class="catpick" id="fCat">${catList().map(c => `<button data-c="${c}" aria-pressed="${c===cat}"><span class="dot" style="background:${catColor(c)}"></span>${c}</button>`).join("")}</div></div>
     <div class="actions"><button class="btn ghost" id="fDel" style="color:var(--bad)">刪除</button>
       <span style="display:flex;gap:8px"><button class="btn ghost" id="fCancel">取消</button><button class="btn" id="fSave" style="height:38px">儲存</button></span></div>
@@ -941,9 +1031,14 @@ function openSheet(id){
     close(); toast("已刪除");
     state.db.collection("expenses").doc(e.id).delete().catch(err => toast("刪除失敗，已還原：" + (err.message||"")));
   };
+  let pay = e.pay === "card" ? "card" : "";
+  $("fPay").addEventListener("click", ev => { const b = ev.target.closest("button[data-p]"); if (!b) return; pay = b.dataset.p;
+    [...$("fPay").children].forEach(x => x.setAttribute("aria-pressed", x.dataset.p === pay)); $("fBank").hidden = pay !== "card"; if (pay === "card") $("fBank").focus(); });
   $("fSave").onclick = async () => {
+    const bank = pay === "card" ? $("fBank").value.trim() : "";
+    if (bank) addBank(bank);
     const upd = { date: $("fDate").value || e.date, amount: parseFloat($("fAmt").value) || 0,
-      item: $("fItem").value.trim(), sub: $("fSub").value.trim(), note: $("fNote").value.trim(), cat };
+      item: $("fItem").value.trim(), sub: $("fSub").value.trim(), note: $("fNote").value.trim(), cat, pay, bank };
     const learn = (cat !== e.cat || upd.sub !== (e.sub || "")) && upd.item;
     close();
     toast(learn ? `已儲存。之後「${upd.item}」會自動分到${cat}${upd.sub ? "・" + upd.sub : ""}` : "已儲存");
@@ -1072,7 +1167,9 @@ function makeDb(){
     async delete(){ cache.expenses = cache.expenses.filter(x => String(x.id) !== String(id)); emit(); await guard(api("delete", { id })); } });
   return { refresh,
     collection(){ return { onSnapshot(fn, err){ colFns.push(fn); if (err) errFns.push(err); return () => {}; }, doc: ref,
-      async add(data){ const id = rid(); const row = { id, ...data }; cache.expenses.push(row); emit(); await guard(api("add", { row })); return ref(id); } }; },
+      async add(data){ const id = rid(); const row = { id, ...data }; cache.expenses.push(row); emit();
+        guard(api("add", { row })).catch(e => { cache.expenses = cache.expenses.filter(x => x.id !== id); emit(); toast("沒有存到試算表：" + e.message); });
+        return ref(id); } }; },
     doc(path){ const name = path.split("/")[1]; return {
       onSnapshot(fn){ (docFns[name] ||= []).push(fn); return () => {}; },
       async set(v){ cache.settings[name] = v; emit(); await guard(api("setSetting", { name, value: v })); } }; } };
@@ -1164,6 +1261,7 @@ function connect(){
   db.doc("settings/rules").onSnapshot(s => { state.rules = (s.exists && s.data().map) || {}; renderPreview(); });
   db.doc("settings/cats").onSnapshot(s => { const l = s.exists && s.data().list; state.cats = Array.isArray(l) ? l.filter(x => x && typeof x.name === "string") : null; renderAll(); renderPreview(); if (!cfEdit) cfReset(); });
   db.doc("settings/main").onSnapshot(s => { state.budget = (s.exists && +s.data().budget) || 0; renderAll(); });
+  db.doc("settings/banks").onSnapshot(s => { const l = s.exists && s.data().list; state.banks = Array.isArray(l) ? l.filter(x => typeof x === "string") : []; renderBanks(); renderPayRow(); renderPreview(); });
   db.doc("settings/shortcut").onSnapshot(s => { state.shortcut = (s.exists && s.data().url) || ""; renderShortcut(); });
   db.refresh();
   setInterval(() => { if (!document.hidden) db.refresh(); }, 15000);
