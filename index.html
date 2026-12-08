@@ -350,7 +350,7 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px so
       <p style="margin:0;font-size:14px" id="connInfo">還沒連線</p>
       <div class="actions"><span></span><button class="btn ghost sm" id="reSetup">重新設定</button></div>
     </div>
-    <p style="margin:4px 0 0;text-align:center;font-size:12px;color:var(--muted)">版本 v6</p>
+    <p style="margin:4px 0 0;text-align:center;font-size:12px;color:var(--muted)">版本 v7</p>
   </section>
 </div>
 
@@ -1145,6 +1145,28 @@ async function api(action, data, cfg = CFG){
   if (!j.ok){ const er = new Error(j.error || "失敗"); er.code = j.code || "error"; throw er; }
   return j;
 }
+// 付款資訊記在原句（Raw 欄）後面，例如「全聯432〔刷卡:國泰〕」，舊版試算表程式也存得住
+const PAY_MARK = /〔(刷卡|現金)(?::([^〕]*))?〕/;
+const stripMark = r => String(r || "").replace(PAY_MARK, "").trim();
+function detectPay(text){
+  const t = String(text || "");
+  for (const b of bankList()) if (b && t.includes(b)) return { pay: "card", bank: b };
+  if (/刷卡|信用卡|用卡/.test(t)) return { pay: "card", bank: "" };
+  return { pay: "", bank: "" };
+}
+function encodeRow(r){
+  const base = stripMark(r.raw);
+  const mark = r.pay === "card" ? `〔刷卡${r.bank ? ":" + r.bank : ""}〕` : (detectPay(base).pay ? "〔現金〕" : "");
+  return { ...r, raw: base + mark };
+}
+function decodeRow(x){
+  const raw = String(x.raw || ""), m = raw.match(PAY_MARK);
+  let pay, bank;
+  if (m){ pay = m[1] === "刷卡" ? "card" : ""; bank = pay ? (m[2] || "") : ""; }
+  else if (x.pay === "card"){ pay = "card"; bank = x.bank || ""; }
+  else ({ pay, bank } = detectPay(raw));   // 用 Siri 說「…刷卡」記的
+  return { ...x, raw: stripMark(raw), pay, bank };
+}
 function makeDb(){
   let cache = { expenses: [], settings: {} };
   const colFns = [], errFns = [], docFns = {};
@@ -1163,11 +1185,15 @@ function makeDb(){
   }
   const guard = async (p) => { try { return await p; } catch(e){ refresh(); throw e; } };
   const ref = id => ({ id,
-    async update(patch){ const r = cache.expenses.find(x => String(x.id) === String(id)); if (r) Object.assign(r, patch); emit(); await guard(api("update", { id, patch })); },
+    async update(patch){
+      const r = cache.expenses.find(x => String(x.id) === String(id));
+      let send = patch;
+      if (r){ const merged = encodeRow({ ...decodeRow(r), ...patch }); Object.assign(r, patch, { raw: merged.raw }); send = { ...patch, raw: merged.raw }; }
+      emit(); await guard(api("update", { id, patch: send })); },
     async delete(){ cache.expenses = cache.expenses.filter(x => String(x.id) !== String(id)); emit(); await guard(api("delete", { id })); } });
   return { refresh,
     collection(){ return { onSnapshot(fn, err){ colFns.push(fn); if (err) errFns.push(err); return () => {}; }, doc: ref,
-      async add(data){ const id = rid(); const row = { id, ...data }; cache.expenses.push(row); emit();
+      async add(data){ const id = rid(); const row = encodeRow({ id, ...data }); cache.expenses.push(row); emit();
         guard(api("add", { row })).catch(e => { cache.expenses = cache.expenses.filter(x => x.id !== id); emit(); toast("沒有存到試算表：" + e.message); });
         return ref(id); } }; },
     doc(path){ const name = path.split("/")[1]; return {
@@ -1249,7 +1275,7 @@ function connect(){
   state.db = db; state.me = CFG.name || "";
   let timer = setTimeout(() => setStatus("試算表還沒有回應，畫面上的帳可能不是最新的。", true), 12000);
   db.collection("expenses").onSnapshot(snap => {
-    state.entries = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    state.entries = snap.docs.map(d => decodeRow({ id: d.id, ...d.data() }));
     state.loaded = true; clearTimeout(timer); setStatus("");
     renderAll(); renderPreview(); flushHash();
   }, err => {
