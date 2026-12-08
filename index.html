@@ -358,7 +358,7 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px so
       <div class="actions"><span></span><button class="btn ghost sm" id="reSetup">重新設定</button></div>
     </div>
     <div style="display:flex;justify-content:center;align-items:center;gap:4px;margin-top:4px;font-size:12px;color:var(--muted)">
-      <span>版本 v10</span>
+      <span>版本 v11</span>
       <button id="hardReload" aria-label="重新整理" title="重新整理" style="border:0;background:transparent;color:var(--muted);width:32px;height:32px;display:grid;place-items:center;border-radius:8px;padding:0">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
@@ -1028,9 +1028,8 @@ function openSheet(id){
     <div class="field">付款
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <div class="seg" id="fPay" role="group" aria-label="付款方式"><button type="button" data-p="" aria-pressed="${e.pay !== "card"}">現金</button><button type="button" data-p="card" aria-pressed="${e.pay === "card"}">刷卡</button></div>
-        <input id="fBank" list="bankOpts" maxlength="10" placeholder="哪家銀行" value="${esc(e.bank || "")}" style="flex:1;min-width:7em" ${e.pay === "card" ? "" : "hidden"}>
-        <datalist id="bankOpts">${bankList().map(b => `<option value="${esc(b)}">`).join("")}</datalist>
       </div>
+      <div class="banks" id="fBanks" ${e.pay === "card" ? "" : "hidden"}></div>
     </div>
     <div class="field">分類<div class="catpick" id="fCat">${catList().map(c => `<button data-c="${c}" aria-pressed="${c===cat}"><span class="dot" style="background:${catColor(c)}"></span>${c}</button>`).join("")}</div></div>
     <div class="actions"><button class="btn ghost" id="fDel" style="color:var(--bad)">刪除</button>
@@ -1046,12 +1045,26 @@ function openSheet(id){
     close(); toast("已刪除");
     state.db.collection("expenses").doc(e.id).delete().catch(err => toast("刪除失敗，已還原：" + (err.message||"")));
   };
-  let pay = e.pay === "card" ? "card" : "";
+  let pay = e.pay === "card" ? "card" : "", fbank = e.bank || "", fAdding = false;
+  const drawBanks = () => {
+    const box = $("fBanks"); box.hidden = pay !== "card";
+    const list = bankList().includes(fbank) || !fbank ? bankList() : [...bankList(), fbank];
+    box.innerHTML = list.map(b => `<button type="button" class="bankchip" data-fb="${esc(b)}" aria-pressed="${b === fbank}">${esc(b)}</button>`).join("")
+      + (fAdding ? `<input id="fNewBank" maxlength="10" placeholder="銀行名稱" aria-label="新增銀行"><button type="button" class="bankchip" id="fNewOk">加入</button>`
+                 : `<button type="button" class="bankchip add" id="fAddBank">＋ 銀行</button>`);
+    if (fAdding){ const i = $("fNewBank"); i.focus(); i.addEventListener("keydown", ev => { if (ev.key === "Enter" && !ev.isComposing){ ev.preventDefault(); $("fNewOk").click(); } }); }
+  };
+  drawBanks();
+  $("fBanks").addEventListener("click", async ev => {
+    const b = ev.target.closest("[data-fb]");
+    if (b){ fbank = fbank === b.dataset.fb ? "" : b.dataset.fb; drawBanks(); return; }
+    if (ev.target.closest("#fAddBank")){ fAdding = true; drawBanks(); return; }
+    if (ev.target.closest("#fNewOk")){ const n = await addBank($("fNewBank").value); fAdding = false; if (n) fbank = n; drawBanks(); renderBanks(); renderPayRow(); }
+  });
   $("fPay").addEventListener("click", ev => { const b = ev.target.closest("button[data-p]"); if (!b) return; pay = b.dataset.p;
-    [...$("fPay").children].forEach(x => x.setAttribute("aria-pressed", x.dataset.p === pay)); $("fBank").hidden = pay !== "card"; if (pay === "card") $("fBank").focus(); });
+    [...$("fPay").children].forEach(x => x.setAttribute("aria-pressed", x.dataset.p === pay)); drawBanks(); });
   $("fSave").onclick = async () => {
-    const bank = pay === "card" ? $("fBank").value.trim() : "";
-    if (bank) addBank(bank);
+    const bank = pay === "card" ? fbank : "";
     const upd = { date: $("fDate").value || e.date, amount: parseFloat($("fAmt").value) || 0,
       item: $("fItem").value.trim(), sub: $("fSub").value.trim(), note: $("fNote").value.trim(), cat, pay, bank };
     const learn = (cat !== e.cat || upd.sub !== (e.sub || "")) && upd.item;
