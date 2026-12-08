@@ -108,6 +108,9 @@ body.locked header .month{display:none}
 .bankchip[aria-pressed="true"]{border-color:var(--hl);color:var(--hl);font-weight:600;background:color-mix(in srgb,var(--hl) 10%,transparent)}
 .bankchip.add{border-style:dashed}
 .banks{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.banks.oneline{flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:2px 0}
+.banks.oneline::-webkit-scrollbar{display:none}
+.banks.oneline>*{flex:none}
 .banks input{height:32px;width:7.5em;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);padding:0 12px;font:inherit;font-size:16px}
 .paytag{display:inline-flex;align-items:center;gap:3px;color:var(--hl);white-space:nowrap}
 .paytag .cc{width:13px;height:13px}
@@ -358,7 +361,7 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px so
       <div class="actions"><span></span><button class="btn ghost sm" id="reSetup">重新設定</button></div>
     </div>
     <div style="display:flex;justify-content:center;align-items:center;gap:4px;margin-top:4px;font-size:12px;color:var(--muted)">
-      <span>版本 v2.4.3</span>
+      <span>版本 v2.4.4</span>
       <button id="hardReload" aria-label="重新整理" title="重新整理" style="border:0;background:transparent;color:var(--muted);width:32px;height:32px;display:grid;place-items:center;border-radius:8px;padding:0">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
@@ -1027,9 +1030,9 @@ function openSheet(id){
     <label class="field">備註／地點<input id="fNote" value="${esc(e.note)}" placeholder="旱溪夜市、跟同事…"></label>
     <div class="field">付款
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <div class="seg" id="fPay" role="group" aria-label="付款方式"><button type="button" data-p="" aria-pressed="${e.pay !== "card"}">現金</button><button type="button" data-p="card" aria-pressed="${e.pay === "card"}">刷卡</button></div>
+        <div class="seg" id="fPay" role="group" aria-label="付款方式" style="flex:none"><button type="button" data-p="" aria-pressed="${e.pay !== "card"}">現金</button><button type="button" data-p="card" aria-pressed="${e.pay === "card"}">刷卡</button></div>
+        <div class="banks oneline" id="fBanks" ${e.pay === "card" ? "" : "hidden"}></div>
       </div>
-      <div class="banks" id="fBanks" ${e.pay === "card" ? "" : "hidden"}></div>
     </div>
     <div class="field">分類<div class="catpick" id="fCat">${catList().map(c => `<button data-c="${c}" aria-pressed="${c===cat}"><span class="dot" style="background:${catColor(c)}"></span>${c}</button>`).join("")}</div></div>
     <div class="actions"><button class="btn ghost" id="fDel" style="color:var(--bad)">刪除</button>
