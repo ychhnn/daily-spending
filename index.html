@@ -108,6 +108,10 @@ body.locked header .month{display:none}
 .banks input{height:32px;width:7.5em;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);padding:0 12px;font:inherit;font-size:16px}
 .paytag{display:inline-flex;align-items:center;gap:3px;color:var(--hl);white-space:nowrap}
 .paytag .cc{width:13px;height:13px}
+#ptr{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);transform:translate(-50%,-70px);z-index:40;display:flex;align-items:center;gap:8px;
+  background:var(--ink);color:var(--paper);border-radius:999px;padding:8px 14px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.18);pointer-events:none;opacity:0}
+#ptr.go #ptrIcon{display:inline-block;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .empty{text-align:center;color:var(--muted);padding:28px 8px;font-size:14px}
 .search{display:flex;flex-direction:column;gap:8px;margin:4px 0 6px}
 .sbox{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:0 10px;color:var(--muted)}
@@ -350,10 +354,14 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px so
       <p style="margin:0;font-size:14px" id="connInfo">還沒連線</p>
       <div class="actions"><span></span><button class="btn ghost sm" id="reSetup">重新設定</button></div>
     </div>
-    <p style="margin:4px 0 0;text-align:center;font-size:12px;color:var(--muted)">版本 v7</p>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:4px">
+      <button class="btn ghost sm" id="hardReload">重新整理（拿最新版）</button>
+      <span style="font-size:12px;color:var(--muted)">版本 v8</span>
+    </div>
   </section>
 </div>
 
+<div id="ptr" aria-hidden="true"><span id="ptrIcon">↓</span><span id="ptrText">往下拉重新整理</span></div>
 <div id="sheetHost"></div>
 <div id="toastHost"></div>
 
@@ -1294,6 +1302,34 @@ function connect(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden) db.refresh(); });
 }
 
+// ---------- 重新整理：往下拉，或按設定裡的按鈕。網址加上時間，連 GitHub 的快取一起跳過 ----------
+function hardReload(){
+  const ind = $("ptr"); ind.classList.add("go"); $("ptrText").textContent = "重新整理中…"; ind.style.opacity = 1; ind.style.transform = "translate(-50%,0)";
+  location.replace(location.pathname + "?r=" + Date.now() + location.hash);
+}
+$("hardReload").onclick = hardReload;
+(() => {
+  let y0 = null, dy = 0;
+  const ind = $("ptr"), TH = 80;
+  const blocked = () => $("sheetHost").innerHTML !== "" || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "");
+  addEventListener("touchstart", e => { y0 = (window.scrollY <= 0 && !blocked() && e.touches.length === 1) ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  addEventListener("touchmove", e => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || window.scrollY > 0){ ind.style.opacity = 0; return; }
+    const k = Math.min(dy / TH, 1);
+    ind.style.opacity = k; ind.style.transform = `translate(-50%,${-70 + 70 * k}px)`;
+    $("ptrIcon").style.transform = `rotate(${dy >= TH ? 180 : 0}deg)`;
+    $("ptrText").textContent = dy >= TH ? "放開重新整理" : "往下拉重新整理";
+  }, { passive: true });
+  addEventListener("touchend", () => {
+    if (y0 !== null && dy >= TH) hardReload();
+    else { ind.style.opacity = 0; ind.style.transform = "translate(-50%,-70px)"; }
+    y0 = null; dy = 0;
+  });
+})();
+// 網址上的 ?r= 用完就拿掉，保持乾淨
+if (/[?&]r=\d+/.test(location.search)){ try { history.replaceState(null, "", location.pathname + location.hash); } catch(_){} }
 if (LS.get("ledger.role") === "member") document.body.classList.add("member");
 renderConn();
 if (!CFG.url){ document.body.classList.add("locked"); state.loaded = true; renderAll(); showSetup(); }
